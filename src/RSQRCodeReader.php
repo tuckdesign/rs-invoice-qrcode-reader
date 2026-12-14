@@ -10,6 +10,13 @@ class RSQRCodeReader
     private $data = false;
 
     /**
+     * Hosts whose URLs may be fetched. QR codes on Serbian fiscal invoices point to suf.purs.gov.rs.
+     * Any other URL is refused, so a crafted URL or QR code can't make the server request
+     * internal addresses or local files.
+     */
+    public $allowedHosts = ['suf.purs.gov.rs'];
+
+    /**
      * Reads QR code data from pdf defined by path
      *
      * Requires 'exec' permissions and installed xpdf and zbar-tools
@@ -34,6 +41,7 @@ class RSQRCodeReader
                         $m = [];
                         if (preg_match("/QR-Code:(.*)$/mSU", $result, $m)) {
                             $url = $m[1];
+                            $this->removeFolder($tmp);
                             return $this->readFromURL($url);
                         }
                     }
@@ -41,6 +49,7 @@ class RSQRCodeReader
                 $iterator->next();
             }
         }
+        $this->removeFolder($tmp);
         return false;
     }
 
@@ -54,7 +63,7 @@ class RSQRCodeReader
      */
     public function readFromImage($path) {
         $tmp = tempnam(sys_get_temp_dir(), "rsqrcode");
-        if (exec('zbarimg -q '.escapeshellarg($path).' '.escapeshellarg($tmp))==false) {
+        if (exec('zbarimg -q '.escapeshellarg($path).' > '.escapeshellarg($tmp))==false) {
             $result = trim(file_get_contents($tmp));
             if ($result) {
                 $m = [];
@@ -78,6 +87,9 @@ class RSQRCodeReader
     public function readFromURL($url) {
         $this->url = $url;
         $this->data = false;
+        if (!$this->isAllowedURL($url)) {
+            return false;
+        }
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_HTTPHEADER, array( 'Content-Type: application/json', 'Accept: application/json'));
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
@@ -109,7 +121,7 @@ class RSQRCodeReader
         if (!$url) {
             $url = $this->url;
         }
-        if (!$url) {
+        if (!$url || !$this->isAllowedURL($url)) {
             return false;
         }
         $data = $this->data?$this->data:$this->readFromURL($url);
@@ -217,6 +229,38 @@ class RSQRCodeReader
      */
     public function getURL() {
         return $this->url;
+    }
+
+    /**
+     * Allows only URLs that start with "https://<host>/" for a host in $allowedHosts.
+     * Requiring the "/" right after the host means no port, user name or other text can
+     * follow it that curl would read as a different host.
+     *
+     * @param $url string
+     * @return bool
+     */
+    private function isAllowedURL($url) {
+        if (!is_string($url)) {
+            return false;
+        }
+        foreach ($this->allowedHosts as $host) {
+            if (stripos($url, 'https://'.$host.'/') === 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Deletes a temporary folder made by readFromPDF() and the images extracted into it.
+     *
+     * @param $folder string
+     */
+    private function removeFolder($folder) {
+        foreach (glob($folder.DIRECTORY_SEPARATOR.'*') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($folder);
     }
 
     private function getInnerHTML($node) {

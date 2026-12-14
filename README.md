@@ -41,3 +41,5 @@ $data = $qrReader->readFromImage('invoice.png'); // requires zbar-tools installe
 $mpdf = $qrReader->pdfURL(); // requires mpdf
 
 ```
+
+Only URLs that start with `https://suf.purs.gov.rs/` are fetched; any other URL, typed in or read from a QR code, returns `false`. To allow another host, add it to `$qrReader->allowedHosts`.
